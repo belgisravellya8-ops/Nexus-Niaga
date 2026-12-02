@@ -1,0 +1,634 @@
+<?php
+// Lokasi file: modules/dokumen/index.php
+// Halaman utama Dokumen Masuk: Daftar data, filter/pencarian, dan form tambah (Create)
+
+require_once __DIR__ . '/../../includes/auth.php';
+requireLogin();
+requirePermission('dokumen_masuk', 'view');
+
+$active_menu = 'dokumen_masuk';
+$page_title = 'Dokumen Masuk';
+$page_subtitle = 'Kelola ID Dokumen (DOK-xxx), Kategori, 6 Prodi, File, dan Status Dokumen';
+
+$success_msg = '';
+$error_msg = '';
+
+if (!empty($_SESSION['flash_success'])) {
+    $success_msg = (string) $_SESSION['flash_success'];
+    unset($_SESSION['flash_success']);
+}
+
+if (!empty($_SESSION['flash_error'])) {
+    $error_msg = (string) $_SESSION['flash_error'];
+    unset($_SESSION['flash_error']);
+}
+
+$allowedStatusDokumen = [
+    'Diperiksa',
+    'Diproses',
+];
+
+$daftarProdi = [
+    'D-III Administrasi Bisnis (Ahli Madya / A.Md.A.B)',
+    'D-IV Manajemen Pemasaran',
+    'D-IV Bahasa Inggris untuk Komunikasi Bisnis dan Profesional',
+    'D-IV Bahasa Inggris untuk Industri Pariwisata',
+    'D-IV Pengelolaan Arsip dan Rekaman Informasi',
+    'D-IV Usaha Perjalanan Wisata',
+];
+
+function getHariIndoFromDate(string $tanggal): string
+{
+    $hariMap = [
+        'Sunday'    => 'Minggu',
+        'Monday'    => 'Senin',
+        'Tuesday'   => 'Selasa',
+        'Wednesday' => 'Rabu',
+        'Thursday'  => 'Kamis',
+        'Friday'    => 'Jumat',
+        'Saturday'  => 'Sabtu',
+    ];
+
+    $dt = DateTime::createFromFormat('Y-m-d', $tanggal);
+    if ($dt && $dt->format('Y-m-d') === $tanggal) {
+        return $hariMap[$dt->format('l')] ?? (function_exists('getHariIndonesia') ? getHariIndonesia() : 'Senin');
+    }
+
+    return function_exists('getHariIndonesia') ? getHariIndonesia() : $hariMap[date('l')];
+}
+
+function getStatusDokumenBadgeClass(string $status): string
+{
+    return $status === 'Diproses'
+        ? 'badge-status status-diproses'
+        : 'badge-status status-diperiksa';
+}
+
+function buildWewenangGabungan(string $wewenangText, string $prodiDipilih): string
+{
+    $wewenangClean = trim($wewenangText);
+    $prodiClean = trim($prodiDipilih);
+
+    if ($prodiClean !== '' && strpos($wewenangClean, $prodiClean) === false) {
+        return $wewenangClean !== ''
+            ? $wewenangClean . ' | Prodi: ' . $prodiClean
+            : 'Prodi: ' . $prodiClean;
+    }
+
+    return $wewenangClean;
+}
+
+function handleUploadDokumen(array $fileInput, string $uploadDir, string &$errMsg): ?string
+{
+    if (!isset($fileInput['error']) || (int) $fileInput['error'] === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+
+    if ((int) $fileInput['error'] !== UPLOAD_ERR_OK) {
+        $errMsg = 'Terjadi kesalahan saat mengunggah file dokumen.';
+        return null;
+    }
+
+    $maxBytes = 10 * 1024 * 1024; // 10 MB
+    if ((int) ($fileInput['size'] ?? 0) > $maxBytes) {
+        $errMsg = 'Ukuran file dokumen maksimal 10 MB.';
+        return null;
+    }
+
+    $allowedExt = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'webp', 'txt'];
+    $origName = basename((string) ($fileInput['name'] ?? 'dokumen'));
+    $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+
+    if (!in_array($ext, $allowedExt, true)) {
+        $errMsg = 'Format file tidak diizinkan. Gunakan PDF, Word, Excel, PowerPoint, gambar, atau TXT.';
+        return null;
+    }
+
+    if (!is_dir($uploadDir)) {
+        if (!mkdir($uploadDir, 0775, true) && !is_dir($uploadDir)) {
+            $errMsg = 'Folder penyimpanan uploads/dokumen tidak dapat dibuat.';
+            return null;
+        }
+    }
+
+    $safeBase = preg_replace('/[^A-Za-z0-9_-]/', '_', pathinfo($origName, PATHINFO_FILENAME));
+    $safeBase = trim((string) $safeBase, '_');
+    if ($safeBase === '') {
+        $safeBase = 'dokumen';
+    }
+
+    $newFileName = date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '_' . $safeBase . '.' . $ext;
+    $destPath = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR . $newFileName;
+
+    if (!move_uploaded_file((string) $fileInput['tmp_name'], $destPath)) {
+        $errMsg = 'Gagal memindahkan file yang diunggah ke folder tujuan.';
+        return null;
+    }
+
+    return $newFileName;
+}
+
+// Ambil daftar kategori dokumen untuk dropdown
+$daftarKategori = [];
+$resKat = $conn->query("SELECT * FROM kategori_dokumen ORDER BY id_kategori ASC");
+if ($resKat) {
+    while ($rowKat = $resKat->fetch_assoc()) {
+        $idKatVal = (string) ($rowKat['id_kategori'] ?? '');
+        $labelKat = (string) ($rowKat['nama_kategori'] ?? $rowKat['kategori_dokumen'] ?? $rowKat['nama'] ?? $idKatVal);
+        $descKat  = (string) ($rowKat['deskripsi'] ?? '');
+        if ($idKatVal !== '') {
+            $daftarKategori[] = [
+                'id_kategori'    => $idKatVal,
+                'label_kategori' => $labelKat,
+                'deskripsi'      => $descKat,
+            ];
+        }
+    }
+}
+
+$validKategoriIds = array_column($daftarKategori, 'id_kategori');
+$kategoriLabelMap = [];
+foreach ($daftarKategori as $katItem) {
+    $kategoriLabelMap[$katItem['id_kategori']] = $katItem['label_kategori'];
+}
+
+$uploadDokumenDir = __DIR__ . '/../../uploads/dokumen';
+
+// Proses Tambah Dokumen Masuk Baru (CREATE)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') === 'tambah') {
+    requirePermission('dokumen_masuk', 'add');
+
+    $namaDokumen   = trim((string) ($_POST['nama_dokumen'] ?? ''));
+    $tanggalInput  = trim((string) ($_POST['tanggal'] ?? date('Y-m-d')));
+    $waktuInput    = trim((string) ($_POST['waktu'] ?? date('H:i:s')));
+    $idKategori    = trim((string) ($_POST['id_kategori'] ?? ''));
+    $penerima      = trim((string) ($_POST['penerima'] ?? ''));
+    $prodiDipilih  = trim((string) ($_POST['prodi_terkait'] ?? ''));
+    $wewenangRaw   = trim((string) ($_POST['wewenang'] ?? ''));
+    $statusDokumen = trim((string) ($_POST['status_dokumen'] ?? 'Diperiksa'));
+
+    if (!in_array($statusDokumen, $allowedStatusDokumen, true)) {
+        $statusDokumen = 'Diperiksa';
+    }
+
+    if ($prodiDipilih !== '' && !in_array($prodiDipilih, $daftarProdi, true)) {
+        $prodiDipilih = '';
+    }
+
+    $tglObj = DateTime::createFromFormat('Y-m-d', $tanggalInput);
+    $tglValid = $tglObj && $tglObj->format('Y-m-d') === $tanggalInput;
+
+    if (preg_match('/^\d{2}:\d{2}$/', $waktuInput)) {
+        $waktuInput .= ':00';
+    }
+    $waktuValid = (bool) preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/', $waktuInput);
+
+    $wewenangFinal = buildWewenangGabungan($wewenangRaw, $prodiDipilih);
+    $hariOtomatis  = getHariIndoFromDate($tglValid ? $tanggalInput : date('Y-m-d'));
+
+    $uploadErr = '';
+    $uploadedFileName = handleUploadDokumen($_FILES['file_dokumen'] ?? [], $uploadDokumenDir, $uploadErr);
+
+    if ($namaDokumen === '') {
+        $error_msg = 'Nama dokumen wajib diisi.';
+    } elseif (!$tglValid) {
+        $error_msg = 'Format tanggal dokumen tidak valid.';
+    } elseif (!$waktuValid) {
+        $error_msg = 'Format waktu dokumen tidak valid.';
+    } elseif ($idKategori === '' || !in_array($idKategori, $validKategoriIds, true)) {
+        $error_msg = 'Silakan pilih kategori dokumen yang valid dari menu Kategori Dokumen.';
+    } elseif ($penerima === '') {
+        $error_msg = 'Penerima dokumen wajib diisi.';
+    } elseif ($wewenangFinal === '') {
+        $error_msg = 'Wewenang atau pilihan Program Studi wajib diisi.';
+    } elseif ($uploadErr !== '') {
+        $error_msg = $uploadErr;
+    } else {
+        $userIdInput = (int) ($_SESSION['user_id'] ?? 0);
+        $kodeBaru = generateKodeOtomatis($conn, 'dokumen_masuk', 'id_dokumen', 'DOK-');
+        $finalFileName = $uploadedFileName !== null ? $uploadedFileName : '-';
+
+        $ins = $conn->prepare("INSERT INTO dokumen_masuk
+                              (id_dokumen, nama_dokumen, hari, tanggal, waktu, id_kategori,
+                               file_dokumen, penerima, wewenang, status_dokumen, id_user_input)
+                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        if ($ins) {
+            $ins->bind_param(
+                'ssssssssssi',
+                $kodeBaru,
+                $namaDokumen,
+                $hariOtomatis,
+                $tanggalInput,
+                $waktuInput,
+                $idKategori,
+                $finalFileName,
+                $penerima,
+                $wewenangFinal,
+                $statusDokumen,
+                $userIdInput
+            );
+
+            if ($ins->execute()) {
+                $success_msg = 'Dokumen masuk baru ' . $kodeBaru . ' berhasil ditambahkan.';
+            } else {
+                if ($uploadedFileName !== null) {
+                    $tempPath = $uploadDokumenDir . DIRECTORY_SEPARATOR . basename($uploadedFileName);
+                    if (is_file($tempPath)) {
+                        @unlink($tempPath);
+                    }
+                }
+                $error_msg = 'Gagal menambahkan dokumen masuk baru.';
+            }
+            $ins->close();
+        } else {
+            $error_msg = 'Gagal menyiapkan query tambah dokumen masuk.';
+        }
+    }
+}
+
+$nextKodePreview = generateKodeOtomatis($conn, 'dokumen_masuk', 'id_dokumen', 'DOK-');
+$tanggalDefault  = date('Y-m-d');
+$hariDefault     = getHariIndoFromDate($tanggalDefault);
+
+// Filter pencarian, kategori & status
+$filterSearch   = trim((string) ($_GET['q'] ?? ''));
+$filterKategori = trim((string) ($_GET['kategori'] ?? ''));
+$filterStatus   = trim((string) ($_GET['status'] ?? ''));
+
+$whereClauses = [];
+$params = [];
+$types = '';
+
+if ($filterSearch !== '') {
+    $whereClauses[] = "(id_dokumen LIKE ? OR nama_dokumen LIKE ? OR penerima LIKE ? OR wewenang LIKE ? OR id_kategori LIKE ?)";
+    $likeQ = '%' . $filterSearch . '%';
+    array_push($params, $likeQ, $likeQ, $likeQ, $likeQ, $likeQ);
+    $types .= 'sssss';
+}
+
+if ($filterKategori !== '') {
+    $matchedIds = [];
+    foreach ($daftarKategori as $katItem) {
+        if (
+            strcasecmp($katItem['id_kategori'], $filterKategori) === 0 ||
+            strcasecmp($katItem['label_kategori'], $filterKategori) === 0
+        ) {
+            $matchedIds[] = $katItem['id_kategori'];
+        }
+    }
+    if (!empty($matchedIds)) {
+        $placeholders = implode(',', array_fill(0, count($matchedIds), '?'));
+        $whereClauses[] = "id_kategori IN ($placeholders)";
+        foreach ($matchedIds as $mId) {
+            $params[] = $mId;
+            $types .= 's';
+        }
+    } else {
+        $whereClauses[] = "(id_kategori = ? OR wewenang LIKE ?)";
+        $params[] = $filterKategori;
+        $params[] = '%' . $filterKategori . '%';
+        $types .= 'ss';
+    }
+}
+
+if ($filterStatus !== '' && in_array($filterStatus, $allowedStatusDokumen, true)) {
+    $whereClauses[] = "status_dokumen = ?";
+    $params[] = $filterStatus;
+    $types .= 's';
+}
+
+$sqlList = "SELECT id_dokumen, nama_dokumen, hari, tanggal, waktu, id_kategori,
+                   file_dokumen, penerima, wewenang, status_dokumen, created_at
+            FROM dokumen_masuk";
+
+if (!empty($whereClauses)) {
+    $sqlList .= " WHERE " . implode(' AND ', $whereClauses);
+}
+
+$sqlList .= " ORDER BY id_dokumen DESC";
+
+$daftarDokumenMasuk = [];
+if (!empty($params)) {
+    $stmtList = $conn->prepare($sqlList);
+    if ($stmtList) {
+        $stmtList->bind_param($types, ...$params);
+        $stmtList->execute();
+        $resList = $stmtList->get_result();
+        while ($row = $resList->fetch_assoc()) {
+            $daftarDokumenMasuk[] = $row;
+        }
+        $stmtList->close();
+    }
+} else {
+    $resList = $conn->query($sqlList);
+    if ($resList) {
+        while ($row = $resList->fetch_assoc()) {
+            $daftarDokumenMasuk[] = $row;
+        }
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dokumen Masuk — Nexus Niaga</title>
+    <link rel="stylesheet" href="../../assets/css/style.css">
+</head>
+
+<body>
+    <div class="app-wrapper">
+        <?php require_once __DIR__ . '/../../includes/sidebar.php'; ?>
+
+        <div class="main-container">
+            <?php require_once __DIR__ . '/../../includes/topbar.php'; ?>
+
+            <main class="content-area">
+                <?php if ($success_msg !== ''): ?>
+                    <div class="alert-success" role="alert"><?= e($success_msg) ?></div>
+                <?php endif; ?>
+
+                <?php if ($error_msg !== ''): ?>
+                    <div class="alert-error" role="alert"><?= e($error_msg) ?></div>
+                <?php endif; ?>
+
+                <div class="grid-2-col">
+                    <!-- Form Tambah Dokumen Masuk -->
+                    <?php if (hasPermission('dokumen_masuk', 'add')): ?>
+                        <section class="panel-card" aria-label="Form Tambah Dokumen Masuk">
+                            <h2 class="panel-title">Tambah Dokumen Masuk</h2>
+
+                            <form method="POST" action="index.php" enctype="multipart/form-data">
+                                <input type="hidden" name="aksi" value="tambah">
+
+                                <div class="form-group">
+                                    <label for="id_dokumen_preview" class="form-label">ID Dokumen Masuk (Otomatis)</label>
+                                    <input
+                                        type="text"
+                                        id="id_dokumen_preview"
+                                        class="form-control"
+                                        value="<?= e($nextKodePreview) ?>"
+                                        readonly>
+                                    <small class="form-help">Format otomatis DOK-3 digit.</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="nama_dokumen" class="form-label">Nama Dokumen</label>
+                                    <input
+                                        type="text"
+                                        id="nama_dokumen"
+                                        name="nama_dokumen"
+                                        class="form-control"
+                                        placeholder="Contoh: Surat Undangan Rapat Kurikulum"
+                                        required>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="hari_display" class="form-label">Hari (Otomatis)</label>
+                                    <input
+                                        type="text"
+                                        id="hari_display"
+                                        class="form-control"
+                                        value="<?= e($hariDefault) ?>"
+                                        readonly>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="tanggal" class="form-label">Tanggal (Otomatis)</label>
+                                    <input
+                                        type="date"
+                                        id="tanggal"
+                                        name="tanggal"
+                                        class="form-control"
+                                        value="<?= e($tanggalDefault) ?>"
+                                        required>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="waktu" class="form-label">Waktu (Otomatis)</label>
+                                    <input
+                                        type="time"
+                                        id="waktu"
+                                        name="waktu"
+                                        step="1"
+                                        class="form-control"
+                                        value="<?= e(date('H:i:s')) ?>"
+                                        required>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="id_kategori" class="form-label">Kategori Dokumen</label>
+                                    <select id="id_kategori" name="id_kategori" class="form-control" required>
+                                        <option value="">-- Pilih Kategori Dokumen --</option>
+                                        <?php foreach ($daftarKategori as $kat): ?>
+                                            <?php $katIdVal = (string) $kat['id_kategori']; ?>
+                                            <option value="<?= e($katIdVal) ?>">
+                                                <?= e($katIdVal) ?> — <?= e((string) $kat['label_kategori']) ?>
+                                                <?= $kat['deskripsi'] !== '' ? ' (' . e((string) $kat['deskripsi']) . ')' : '' ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <?php if (empty($daftarKategori)): ?>
+                                        <small class="form-help">Belum ada data pada menu Kategori Dokumen.</small>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="prodi_terkait" class="form-label">Program Studi (6 Prodi)</label>
+                                    <select id="prodi_terkait" name="prodi_terkait" class="form-control">
+                                        <option value="">-- Pilih Program Studi Terkait --</option>
+                                        <?php foreach ($daftarProdi as $prodi): ?>
+                                            <option value="<?= e($prodi) ?>"><?= e($prodi) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <small class="form-help">Akan digabungkan otomatis ke keterangan wewenang jika dipilih.</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="file_dokumen" class="form-label">File Dokumen</label>
+                                    <input
+                                        type="file"
+                                        id="file_dokumen"
+                                        name="file_dokumen"
+                                        class="form-control">
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="penerima" class="form-label">Penerima</label>
+                                    <input
+                                        type="text"
+                                        id="penerima"
+                                        name="penerima"
+                                        class="form-control"
+                                        placeholder="Contoh: Kajur / Prodi / Pimpinan"
+                                        required>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="wewenang" class="form-label">Wewenang</label>
+                                    <textarea
+                                        id="wewenang"
+                                        name="wewenang"
+                                        rows="3"
+                                        class="form-control"
+                                        placeholder="Tuliskan wewenang atau catatan tindak lanjut dokumen..."
+                                        required></textarea>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="status_dokumen" class="form-label">Status Dokumen</label>
+                                    <select id="status_dokumen" name="status_dokumen" class="form-control" required>
+                                        <?php foreach ($allowedStatusDokumen as $opsiStatus): ?>
+                                            <option value="<?= e($opsiStatus) ?>"><?= e($opsiStatus) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+
+                                <div class="action-group">
+                                    <button type="submit" class="btn-primary-solid">Simpan Dokumen</button>
+                                </div>
+                            </form>
+                        </section>
+                    <?php endif; ?>
+
+                    <!-- Tabel Daftar Dokumen Masuk -->
+                    <section class="panel-card" aria-label="Daftar Dokumen Masuk">
+                        <h2 class="panel-title">Daftar Dokumen Masuk (<?= count($daftarDokumenMasuk) ?>)</h2>
+
+                        <form method="GET" action="index.php" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+                            <input
+                                type="text"
+                                name="q"
+                                class="form-control"
+                                style="flex:1;min-width:180px;"
+                                placeholder="Cari ID dokumen, nama dokumen, penerima, wewenang..."
+                                value="<?= e($filterSearch) ?>">
+                            <select name="kategori" class="form-control" style="width:auto;min-width:170px;">
+                                <option value="">Semua Kategori</option>
+                                <?php foreach ($daftarKategori as $katFilter): ?>
+                                    <option value="<?= e($katFilter['id_kategori']) ?>" <?= $filterKategori === $katFilter['id_kategori'] ? 'selected' : '' ?>>
+                                        <?= e($katFilter['label_kategori']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <select name="status" class="form-control" style="width:auto;min-width:140px;">
+                                <option value="">Semua Status</option>
+                                <?php foreach ($allowedStatusDokumen as $opsiStatus): ?>
+                                    <option value="<?= e($opsiStatus) ?>" <?= $filterStatus === $opsiStatus ? 'selected' : '' ?>>
+                                        <?= e($opsiStatus) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <button type="submit" class="btn-primary-solid">Filter</button>
+                            <?php if ($filterSearch !== '' || $filterKategori !== '' || $filterStatus !== ''): ?>
+                                <a href="index.php" class="btn-secondary-soft">Reset</a>
+                            <?php endif; ?>
+                        </form>
+
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID Dokumen</th>
+                                        <th>Nama Dokumen</th>
+                                        <th>Hari, Tanggal &amp; Waktu</th>
+                                        <th>Kategori</th>
+                                        <th>File</th>
+                                        <th>Penerima &amp; Wewenang</th>
+                                        <th>Status</th>
+                                        <th>Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($daftarDokumenMasuk)): ?>
+                                        <tr>
+                                            <td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">
+                                                Belum ada data dokumen masuk yang sesuai.
+                                            </td>
+                                        </tr>
+                                    <?php else: ?>
+                                        <?php foreach ($daftarDokumenMasuk as $dok): ?>
+                                            <?php
+                                            $idDokVal   = (string) $dok['id_dokumen'];
+                                            $katIdRow   = (string) $dok['id_kategori'];
+                                            $katNamaRow = $kategoriLabelMap[$katIdRow] ?? $katIdRow;
+                                            $stDokVal   = (string) $dok['status_dokumen'];
+                                            $fileRow    = (string) ($dok['file_dokumen'] ?? '-');
+                                            ?>
+                                            <tr>
+                                                <td><span class="badge-kode"><?= e($idDokVal) ?></span></td>
+                                                <td><strong><?= e((string) $dok['nama_dokumen']) ?></strong></td>
+                                                <td style="white-space:nowrap;">
+                                                    <?= e((string) $dok['hari']) ?>, <?= e((string) $dok['tanggal']) ?>
+                                                    <br><span style="font-size:12px;color:var(--text-muted);"><?= e((string) $dok['waktu']) ?></span>
+                                                </td>
+                                                <td>
+                                                    <strong><?= e($katNamaRow) ?></strong>
+                                                    <br><span style="font-size:11px;color:var(--text-muted);"><?= e($katIdRow) ?></span>
+                                                </td>
+                                                <td>
+                                                    <?php if ($fileRow !== '' && $fileRow !== '-'): ?>
+                                                        <a href="../../uploads/dokumen/<?= rawurlencode(basename($fileRow)) ?>" target="_blank" rel="noopener noreferrer" class="btn-action-edit">
+                                                            Lihat File
+                                                        </a>
+                                                    <?php else: ?>
+                                                        <span style="color:var(--text-muted);font-size:12px;">-</span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td style="max-width:230px;">
+                                                    <strong><?= e((string) $dok['penerima']) ?></strong>
+                                                    <br><span style="font-size:12px;color:var(--text-muted);"><?= e((string) $dok['wewenang']) ?></span>
+                                                </td>
+                                                <td>
+                                                    <span class="<?= e(getStatusDokumenBadgeClass($stDokVal)) ?>">
+                                                        <?= e($stDokVal) ?>
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <div class="action-group">
+                                                        <?php if (hasPermission('dokumen_masuk', 'edit')): ?>
+                                                            <a href="edit.php?id=<?= urlencode($idDokVal) ?>" class="btn-action-edit">Edit</a>
+                                                        <?php endif; ?>
+                                                        <?php if (hasPermission('dokumen_masuk', 'delete')): ?>
+                                                            <a href="delete.php?id=<?= urlencode($idDokVal) ?>" class="btn-action-delete" style="text-decoration:none;">Hapus</a>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const tanggalInput = document.getElementById('tanggal');
+            const hariDisplay = document.getElementById('hari_display');
+            const namaHari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+            if (tanggalInput && hariDisplay) {
+                tanggalInput.addEventListener('change', function() {
+                    if (!tanggalInput.value) return;
+                    const parts = tanggalInput.value.split('-');
+                    if (parts.length === 3) {
+                        const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                        if (!Number.isNaN(dt.getTime())) {
+                            hariDisplay.value = namaHari[dt.getDay()] || hariDisplay.value;
+                        }
+                    }
+                });
+            }
+        })();
+    </script>
+    <script src="../../assets/js/app.js"></script>
+</body>
+
+</html>
