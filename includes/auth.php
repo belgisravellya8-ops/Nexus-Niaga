@@ -9,6 +9,93 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/../config/koneksi.php';
 
 /**
+ * Daftar seluruh menu_key yang didukung sistem
+ */
+function getSystemMenuKeys(): array
+{
+    return [
+        'dashboard',
+        'dokumen_masuk',
+        'kategori_dokumen',
+        'disposisi',
+        'user',
+        'hak_akses',
+        'profil',
+    ];
+}
+
+/**
+ * Mengembalikan matriks hak akses default (view, add, edit, delete) per role
+ * Role yang didukung: Admin, Prodi, Kajur, Pimpinan
+ */
+function getRoleDefaultPermissions(string $role): array
+{
+    $empty = ['view' => 0, 'add' => 0, 'edit' => 0, 'delete' => 0];
+    $viewOnly = ['view' => 1, 'add' => 0, 'edit' => 0, 'delete' => 0];
+    $full = ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 1];
+
+    switch ($role) {
+        case 'Admin':
+            return [
+                'dashboard'        => $full,
+                'dokumen_masuk'    => $full,
+                'kategori_dokumen' => $full,
+                'disposisi'        => $full,
+                'user'             => $full,
+                'hak_akses'        => $full,
+                'profil'           => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0],
+            ];
+
+        case 'Prodi':
+            // Melihat dokumen & kategori, menambah/memperbarui dokumen prodi, memperbarui tindak lanjut disposisi
+            return [
+                'dashboard'        => $viewOnly,
+                'dokumen_masuk'    => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0],
+                'kategori_dokumen' => $viewOnly,
+                'disposisi'        => ['view' => 1, 'add' => 0, 'edit' => 1, 'delete' => 0],
+                'user'             => $empty,
+                'hak_akses'        => $empty,
+                'profil'           => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0],
+            ];
+
+        case 'Kajur':
+            // Melihat dokumen & kategori, memeriksa dokumen masuk, membuat/mengelola disposisi & memantau tindak lanjut
+            return [
+                'dashboard'        => $viewOnly,
+                'dokumen_masuk'    => ['view' => 1, 'add' => 0, 'edit' => 1, 'delete' => 0],
+                'kategori_dokumen' => $viewOnly,
+                'disposisi'        => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 1],
+                'user'             => $empty,
+                'hak_akses'        => $empty,
+                'profil'           => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0],
+            ];
+
+        case 'Pimpinan':
+            // Melihat ringkasan dashboard, dokumen, kategori, dan memantau disposisi (tanpa mengubah data dokumen)
+            return [
+                'dashboard'        => $viewOnly,
+                'dokumen_masuk'    => $viewOnly,
+                'kategori_dokumen' => $viewOnly,
+                'disposisi'        => $viewOnly,
+                'user'             => $empty,
+                'hak_akses'        => $empty,
+                'profil'           => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0],
+            ];
+
+        default:
+            return [
+                'dashboard'        => $viewOnly,
+                'dokumen_masuk'    => $empty,
+                'kategori_dokumen' => $empty,
+                'disposisi'        => $empty,
+                'user'             => $empty,
+                'hak_akses'        => $empty,
+                'profil'           => ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0],
+            ];
+    }
+}
+
+/**
  * Menentukan path relatif menuju root folder proyek (misal "" dari root atau "../../" dari modules/x/)
  */
 function getBaseUrlPrefix(): string
@@ -88,15 +175,18 @@ function requireLogin(): void
         $_SESSION['foto']         = $userRow['foto'] ? (string) $userRow['foto'] : '';
     }
 
-    // Muat hak akses terbaru dari tabel hak_akses
-    $aksesMap = [];
+    $currentRole = (string) ($_SESSION['role'] ?? 'Prodi');
+    $aksesMap = getRoleDefaultPermissions($currentRole);
+
+    // Timpa/sinkronkan dengan baris hak_akses khusus per user di database jika ada
     $stmtAkses = $conn->prepare("SELECT menu_key, can_view, can_add, can_edit, can_delete FROM hak_akses WHERE id_user = ?");
     if ($stmtAkses) {
         $stmtAkses->bind_param('i', $userId);
         $stmtAkses->execute();
         $resAkses = $stmtAkses->get_result();
         while ($row = $resAkses->fetch_assoc()) {
-            $aksesMap[$row['menu_key']] = [
+            $mKey = (string) $row['menu_key'];
+            $aksesMap[$mKey] = [
                 'view'   => (int) $row['can_view'],
                 'add'    => (int) $row['can_add'],
                 'edit'   => (int) $row['can_edit'],
@@ -106,16 +196,19 @@ function requireLogin(): void
         $stmtAkses->close();
     }
 
-    if (($_SESSION['role'] ?? '') === 'Admin' && empty($aksesMap)) {
-        foreach (['dashboard', 'dokumen_masuk', 'kategori_dokumen', 'disposisi', 'user', 'hak_akses', 'profil'] as $mKey) {
-            $aksesMap[$mKey] = ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 1];
+    // Pimpinan tidak boleh mengubah/menambah/menghapus dokumen masuk maupun disposisi
+    if ($currentRole === 'Pimpinan') {
+        foreach (['dokumen_masuk', 'disposisi'] as $readOnlyMenu) {
+            if (isset($aksesMap[$readOnlyMenu])) {
+                $aksesMap[$readOnlyMenu]['add'] = 0;
+                $aksesMap[$readOnlyMenu]['edit'] = 0;
+                $aksesMap[$readOnlyMenu]['delete'] = 0;
+            }
         }
     }
 
     // Profil selalu dapat dilihat & diperbarui oleh pengguna yang sudah login
-    if (!isset($aksesMap['profil'])) {
-        $aksesMap['profil'] = ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0];
-    }
+    $aksesMap['profil'] = ['view' => 1, 'add' => 1, 'edit' => 1, 'delete' => 0];
 
     $_SESSION['hak_akses'] = $aksesMap;
 }
@@ -130,17 +223,17 @@ function hasPermission(string $menuKey, string $action = 'view'): bool
         return false;
     }
 
-    // Jika role Admin, secara default diizinkan kecuali hak_akses pada menu tersebut secara eksplisit dicabut
+    $role = (string) ($_SESSION['role'] ?? '');
+    if ($role === 'Pimpinan' && in_array($menuKey, ['dokumen_masuk', 'disposisi'], true) && $action !== 'view') {
+        return false;
+    }
+
     $map = $_SESSION['hak_akses'] ?? [];
     if (isset($map[$menuKey][$action])) {
         return (int) $map[$menuKey][$action] === 1;
     }
 
-    if (($_SESSION['role'] ?? '') === 'Admin') {
-        return true;
-    }
-
-    return $menuKey === 'profil' && $action === 'view';
+    return $menuKey === 'profil' && in_array($action, ['view', 'add', 'edit'], true);
 }
 
 /**

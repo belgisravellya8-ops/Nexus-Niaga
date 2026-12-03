@@ -327,6 +327,8 @@ if (!empty($params)) {
         }
     }
 }
+
+$canAddDokumen = hasPermission('dokumen_masuk', 'add');
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -335,7 +337,7 @@ if (!empty($params)) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dokumen Masuk — Nexus Niaga</title>
-    <link rel="stylesheet" href="../../assets/css/style.css">
+    <link rel="stylesheet" href="../../assets/css/style.css?v=3">
 </head>
 
 <body>
@@ -347,16 +349,16 @@ if (!empty($params)) {
 
             <main class="content-area">
                 <?php if ($success_msg !== ''): ?>
-                    <div class="alert-success" role="alert"><?= e($success_msg) ?></div>
+                    <div class="alert-success" role="alert"><?= $success_msg ?></div>
                 <?php endif; ?>
 
                 <?php if ($error_msg !== ''): ?>
                     <div class="alert-error" role="alert"><?= e($error_msg) ?></div>
                 <?php endif; ?>
 
-                <div class="grid-2-col">
+                <div class="<?= $canAddDokumen ? 'grid-2-col' : '' ?>">
                     <!-- Form Tambah Dokumen Masuk -->
-                    <?php if (hasPermission('dokumen_masuk', 'add')): ?>
+                    <?php if ($canAddDokumen): ?>
                         <section class="panel-card" aria-label="Form Tambah Dokumen Masuk">
                             <h2 class="panel-title">Tambah Dokumen Masuk</h2>
 
@@ -494,7 +496,7 @@ if (!empty($params)) {
                     <?php endif; ?>
 
                     <!-- Tabel Daftar Dokumen Masuk -->
-                    <section class="panel-card" aria-label="Daftar Dokumen Masuk">
+                    <section class="panel-card" aria-label="Daftar Dokumen Masuk" <?= !$canAddDokumen ? 'style="grid-column: 1 / -1; width: 100%;"' : '' ?>>
                         <h2 class="panel-title">Daftar Dokumen Masuk (<?= count($daftarDokumenMasuk) ?>)</h2>
 
                         <form method="GET" action="index.php" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
