@@ -1420,3 +1420,138 @@ body.login-page {
     display: none;
   }
 }
+
+.dashboard-user-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.dashboard-user-left,
+.dashboard-user-actions {
+  position: relative;
+  z-index: 2;
+}
+
+.dashboard-banner-photo {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 42%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.dashboard-banner-fade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg,
+      var(--maroon-dark) 0%,
+      var(--maroon-deep) 45%,
+      rgba(120, 33, 124, 0.68) 72%,
+      rgba(77, 18, 80, 0.35) 100%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.section-heading-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.section-accent-bar {
+  width: 5px;
+  height: 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--rose-mid), var(--maroon-deep));
+  flex-shrink: 0;
+}
+
+.category-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  border-left: 1px solid var(--border-soft);
+}
+
+.category-card-icon-box {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #fbf5ff 0%, #f1e6fa 100%);
+  border: 1px solid rgba(166, 49, 170, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.category-card-icon-img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+
+.category-card-emoji {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.category-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Sentuhan warna sudut/aksen lembut per kategori */
+.category-card.tone-kurikulum {
+  background: linear-gradient(110deg, #ffffff 68%, #f3e8ff 100%);
+}
+
+.category-card.tone-oba {
+  background: linear-gradient(110deg, #ffffff 68%, #e8f1ff 100%);
+}
+
+.category-card.tone-akademik {
+  background: linear-gradient(110deg, #ffffff 68%, #ede9fe 100%);
+}
+
+.category-card.tone-kemahasiswaan {
+  background: linear-gradient(110deg, #ffffff 68%, #e6f4ff 100%);
+}
+
+.category-card.tone-kerjasama {
+  background: linear-gradient(110deg, #ffffff 68%, #e6fbf5 100%);
+}
+
+.category-card.tone-sdm {
+  background: linear-gradient(110deg, #ffffff 68%, #eef2ff 100%);
+}
+
+.category-card.tone-penelitian {
+  background: linear-gradient(110deg, #ffffff 68%, #fff4e5 100%);
+}
+
+.category-card.tone-administrasi {
+  background: linear-gradient(110deg, #ffffff 68%, #fdf2f8 100%);
+}
+
+.category-card.tone-akreditasi {
+  background: linear-gradient(110deg, #ffffff 68%, #f3f0ff 100%);
+}
+
+@media (max-width: 900px) {
+  .dashboard-banner-photo {
+    width: 100%;
+    opacity: 0.25;
+  }
+}
