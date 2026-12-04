@@ -31,6 +31,17 @@ $daftarProdi = [
     'D-IV Usaha Perjalanan Wisata',
 ];
 
+$daftarSemester = [
+    'Semester 1',
+    'Semester 2',
+    'Semester 3',
+    'Semester 4',
+    'Semester 5',
+    'Semester 6',
+    'Semester 7',
+    'Semester 8',
+];
+
 function getHariIndoFromDate(string $tanggal): string
 {
     $hariMap = [
@@ -51,18 +62,65 @@ function getHariIndoFromDate(string $tanggal): string
     return function_exists('getHariIndonesia') ? getHariIndonesia() : $hariMap[date('l')];
 }
 
-function buildWewenangGabungan(string $wewenangText, string $prodiDipilih): string
+function buildWewenangGabungan(string $wewenangText, string $prodiDipilih, string $semesterDipilih = ''): string
 {
+    $parts = [];
     $wewenangClean = trim($wewenangText);
     $prodiClean = trim($prodiDipilih);
+    $semesterClean = trim($semesterDipilih);
 
-    if ($prodiClean !== '' && strpos($wewenangClean, $prodiClean) === false) {
-        return $wewenangClean !== ''
-            ? $wewenangClean . ' | Prodi: ' . $prodiClean
-            : 'Prodi: ' . $prodiClean;
+    if ($wewenangClean !== '') {
+        $parts[] = $wewenangClean;
     }
 
-    return $wewenangClean;
+    if ($prodiClean !== '' && strpos($wewenangClean, $prodiClean) === false) {
+        $parts[] = 'Prodi: ' . $prodiClean;
+    }
+
+    if ($semesterClean !== '' && stripos($wewenangClean, $semesterClean) === false) {
+        $parts[] = $semesterClean;
+    }
+
+    return implode(' | ', $parts);
+}
+
+/**
+ * Mengurai string wewenang gabungan menjadi prodi, semester, dan catatan wewenang terpisah
+ */
+function parseWewenangProdiSemesterEdit(string $wewenang): array
+{
+    $prodi = '';
+    $semester = '';
+    $wewenangBersihParts = [];
+
+    $segments = explode(' | ', $wewenang);
+    foreach ($segments as $seg) {
+        $trimSeg = trim($seg);
+        if ($trimSeg === '') {
+            continue;
+        }
+
+        if (stripos($trimSeg, 'Prodi:') === 0) {
+            $valProdi = trim(substr($trimSeg, 6));
+            if ($valProdi !== '') {
+                $prodi = $valProdi;
+            }
+            continue;
+        }
+
+        if (preg_match('/^Semester\s+\d+$/i', $trimSeg) || in_array(strtolower($trimSeg), ['ganjil', 'genap'], true)) {
+            $semester = $trimSeg;
+            continue;
+        }
+
+        $wewenangBersihParts[] = $trimSeg;
+    }
+
+    return [
+        'prodi'    => $prodi,
+        'semester' => $semester,
+        'wewenang' => implode(' | ', $wewenangBersihParts),
+    ];
 }
 
 function hapusFileDokumenJikaAda(string $fileName, string $uploadDir): void
@@ -172,14 +230,15 @@ $uploadDokumenDir = __DIR__ . '/../../uploads/dokumen';
 $error_msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') === 'update') {
-    $namaDokumen   = trim((string) ($_POST['nama_dokumen'] ?? ''));
-    $tanggalInput  = trim((string) ($_POST['tanggal'] ?? (string) $dokData['tanggal']));
-    $waktuInput    = trim((string) ($_POST['waktu'] ?? (string) $dokData['waktu']));
-    $idKategori    = trim((string) ($_POST['id_kategori'] ?? ''));
-    $penerima      = trim((string) ($_POST['penerima'] ?? ''));
-    $prodiDipilih  = trim((string) ($_POST['prodi_terkait'] ?? ''));
-    $wewenangRaw   = trim((string) ($_POST['wewenang'] ?? ''));
-    $statusDokumen = trim((string) ($_POST['status_dokumen'] ?? 'Diperiksa'));
+    $namaDokumen     = trim((string) ($_POST['nama_dokumen'] ?? ''));
+    $tanggalInput    = trim((string) ($_POST['tanggal'] ?? (string) $dokData['tanggal']));
+    $waktuInput      = trim((string) ($_POST['waktu'] ?? (string) $dokData['waktu']));
+    $idKategori      = trim((string) ($_POST['id_kategori'] ?? ''));
+    $penerima        = trim((string) ($_POST['penerima'] ?? ''));
+    $prodiDipilih    = trim((string) ($_POST['prodi_terkait'] ?? ''));
+    $semesterDipilih = trim((string) ($_POST['semester_terkait'] ?? ''));
+    $wewenangRaw     = trim((string) ($_POST['wewenang'] ?? ''));
+    $statusDokumen   = trim((string) ($_POST['status_dokumen'] ?? 'Diperiksa'));
 
     if (!in_array($statusDokumen, $allowedStatusDokumen, true)) {
         $statusDokumen = 'Diperiksa';
@@ -187,6 +246,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
 
     if ($prodiDipilih !== '' && !in_array($prodiDipilih, $daftarProdi, true)) {
         $prodiDipilih = '';
+    }
+
+    if ($semesterDipilih !== '' && !in_array($semesterDipilih, $daftarSemester, true)) {
+        $semesterDipilih = '';
     }
 
     $tglObj = DateTime::createFromFormat('Y-m-d', $tanggalInput);
@@ -197,7 +260,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
     }
     $waktuValid = (bool) preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/', $waktuInput);
 
-    $wewenangFinal = buildWewenangGabungan($wewenangRaw, $prodiDipilih);
+    $wewenangFinal = buildWewenangGabungan($wewenangRaw, $prodiDipilih, $semesterDipilih);
     $hariOtomatis  = getHariIndoFromDate($tglValid ? $tanggalInput : (string) $dokData['tanggal']);
 
     $uploadErr = '';
@@ -214,7 +277,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
     } elseif ($penerima === '') {
         $error_msg = 'Penerima dokumen wajib diisi.';
     } elseif ($wewenangFinal === '') {
-        $error_msg = 'Wewenang atau pilihan Program Studi wajib diisi.';
+        $error_msg = 'Wewenang, pilihan Program Studi, atau Semester wajib diisi.';
     } elseif ($uploadErr !== '') {
         $error_msg = $uploadErr;
     } else {
@@ -262,13 +325,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
     }
 }
 
+$parsedExisting = parseWewenangProdiSemesterEdit((string) ($dokData['wewenang'] ?? ''));
+
 $formNamaDokumen = (string) ($_POST['nama_dokumen'] ?? $dokData['nama_dokumen']);
 $formTanggal     = (string) ($_POST['tanggal'] ?? $dokData['tanggal']);
 $formWaktu       = (string) ($_POST['waktu'] ?? $dokData['waktu']);
 $formHariDisplay = getHariIndoFromDate($formTanggal);
 $formIdKategori  = (string) ($_POST['id_kategori'] ?? $dokData['id_kategori']);
+$formProdi       = (string) ($_POST['prodi_terkait'] ?? $parsedExisting['prodi']);
+$formSemester    = (string) ($_POST['semester_terkait'] ?? $parsedExisting['semester']);
 $formPenerima    = (string) ($_POST['penerima'] ?? $dokData['penerima']);
-$formWewenang    = (string) ($_POST['wewenang'] ?? $dokData['wewenang']);
+$formWewenang    = (string) ($_POST['wewenang'] ?? $parsedExisting['wewenang']);
 $formStatusDok   = (string) ($_POST['status_dokumen'] ?? $dokData['status_dokumen']);
 $formFileDokumen = (string) ($dokData['file_dokumen'] ?? '-');
 ?>
@@ -279,7 +346,7 @@ $formFileDokumen = (string) ($dokData['file_dokumen'] ?? '-');
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Edit Dokumen Masuk — Nexus Niaga</title>
-    <link rel="stylesheet" href="../../assets/css/style.css">
+    <link rel="stylesheet" href="../../assets/css/style.css?v=3">
 </head>
 
 <body>
@@ -374,7 +441,22 @@ $formFileDokumen = (string) ($dokData['file_dokumen'] ?? '-');
                             <select id="prodi_terkait" name="prodi_terkait" class="form-control">
                                 <option value="">-- Pilih Program Studi Terkait --</option>
                                 <?php foreach ($daftarProdi as $prodi): ?>
-                                    <option value="<?= e($prodi) ?>"><?= e($prodi) ?></option>
+                                    <option value="<?= e($prodi) ?>" <?= $formProdi === $prodi ? 'selected' : '' ?>>
+                                        <?= e($prodi) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <small class="form-help">Akan digabungkan otomatis ke keterangan wewenang jika dipilih.</small>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="semester_terkait" class="form-label">Semester</label>
+                            <select id="semester_terkait" name="semester_terkait" class="form-control">
+                                <option value="">-- Pilih Semester --</option>
+                                <?php foreach ($daftarSemester as $smt): ?>
+                                    <option value="<?= e($smt) ?>" <?= $formSemester === $smt ? 'selected' : '' ?>>
+                                        <?= e($smt) ?>
+                                    </option>
                                 <?php endforeach; ?>
                             </select>
                             <small class="form-help">Akan digabungkan otomatis ke keterangan wewenang jika dipilih.</small>

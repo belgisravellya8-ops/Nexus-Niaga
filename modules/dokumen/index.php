@@ -8,7 +8,7 @@ requirePermission('dokumen_masuk', 'view');
 
 $active_menu = 'dokumen_masuk';
 $page_title = 'Dokumen Masuk';
-$page_subtitle = 'Kelola ID Dokumen (DOK-xxx), Kategori, 6 Prodi, File, dan Status Dokumen';
+$page_subtitle = 'Kelola ID Dokumen (DOK-xxx), Kategori, 6 Prodi, Semester, File, dan Status Dokumen';
 
 $success_msg = '';
 $error_msg = '';
@@ -35,6 +35,17 @@ $daftarProdi = [
     'D-IV Bahasa Inggris untuk Industri Pariwisata',
     'D-IV Pengelolaan Arsip dan Rekaman Informasi',
     'D-IV Usaha Perjalanan Wisata',
+];
+
+$daftarSemester = [
+    'Semester 1',
+    'Semester 2',
+    'Semester 3',
+    'Semester 4',
+    'Semester 5',
+    'Semester 6',
+    'Semester 7',
+    'Semester 8',
 ];
 
 function getHariIndoFromDate(string $tanggal): string
@@ -64,18 +75,67 @@ function getStatusDokumenBadgeClass(string $status): string
         : 'badge-status status-diperiksa';
 }
 
-function buildWewenangGabungan(string $wewenangText, string $prodiDipilih): string
+function buildWewenangGabungan(string $wewenangText, string $prodiDipilih, string $semesterDipilih = ''): string
 {
+    $parts = [];
     $wewenangClean = trim($wewenangText);
     $prodiClean = trim($prodiDipilih);
+    $semesterClean = trim($semesterDipilih);
 
-    if ($prodiClean !== '' && strpos($wewenangClean, $prodiClean) === false) {
-        return $wewenangClean !== ''
-            ? $wewenangClean . ' | Prodi: ' . $prodiClean
-            : 'Prodi: ' . $prodiClean;
+    if ($wewenangClean !== '') {
+        $parts[] = $wewenangClean;
     }
 
-    return $wewenangClean;
+    if ($prodiClean !== '' && strpos($wewenangClean, $prodiClean) === false) {
+        $parts[] = 'Prodi: ' . $prodiClean;
+    }
+
+    if ($semesterClean !== '' && stripos($wewenangClean, $semesterClean) === false) {
+        $parts[] = $semesterClean;
+    }
+
+    return implode(' | ', $parts);
+}
+
+/**
+ * Mengurai string wewenang gabungan menjadi prodi, semester, dan catatan wewenang terpisah
+ */
+function parseWewenangProdiSemester(string $wewenang): array
+{
+    $prodi = '-';
+    $semester = '-';
+    $wewenangBersihParts = [];
+
+    $segments = explode(' | ', $wewenang);
+    foreach ($segments as $seg) {
+        $trimSeg = trim($seg);
+        if ($trimSeg === '') {
+            continue;
+        }
+
+        if (stripos($trimSeg, 'Prodi:') === 0) {
+            $valProdi = trim(substr($trimSeg, 6));
+            if ($valProdi !== '') {
+                $prodi = $valProdi;
+            }
+            continue;
+        }
+
+        if (preg_match('/^Semester\s+\d+$/i', $trimSeg) || in_array(strtolower($trimSeg), ['ganjil', 'genap'], true)) {
+            $semester = $trimSeg;
+            continue;
+        }
+
+        $wewenangBersihParts[] = $trimSeg;
+    }
+
+    $wewenangBersih = implode(' | ', $wewenangBersihParts);
+
+    return [
+        'prodi'    => $prodi,
+        'semester' => $semester,
+        'wewenang' => $wewenangBersih !== '' ? $wewenangBersih : '-',
+    ];
 }
 
 function handleUploadDokumen(array $fileInput, string $uploadDir, string &$errMsg): ?string
@@ -152,20 +212,37 @@ foreach ($daftarKategori as $katItem) {
     $kategoriLabelMap[$katItem['id_kategori']] = $katItem['label_kategori'];
 }
 
+// Ambil daftar tahun unik dari kolom tanggal dokumen_masuk
+$daftarTahun = [];
+$resTahun = $conn->query("SELECT DISTINCT YEAR(tanggal) AS tahun FROM dokumen_masuk WHERE tanggal IS NOT NULL ORDER BY tahun DESC");
+if ($resTahun) {
+    while ($rowThn = $resTahun->fetch_assoc()) {
+        $thnVal = (string) ($rowThn['tahun'] ?? '');
+        if (preg_match('/^\d{4}$/', $thnVal)) {
+            $daftarTahun[] = $thnVal;
+        }
+    }
+}
+$tahunSekarang = date('Y');
+if (!in_array($tahunSekarang, $daftarTahun, true)) {
+    array_unshift($daftarTahun, $tahunSekarang);
+}
+
 $uploadDokumenDir = __DIR__ . '/../../uploads/dokumen';
 
 // Proses Tambah Dokumen Masuk Baru (CREATE)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') === 'tambah') {
     requirePermission('dokumen_masuk', 'add');
 
-    $namaDokumen   = trim((string) ($_POST['nama_dokumen'] ?? ''));
-    $tanggalInput  = trim((string) ($_POST['tanggal'] ?? date('Y-m-d')));
-    $waktuInput    = trim((string) ($_POST['waktu'] ?? date('H:i:s')));
-    $idKategori    = trim((string) ($_POST['id_kategori'] ?? ''));
-    $penerima      = trim((string) ($_POST['penerima'] ?? ''));
-    $prodiDipilih  = trim((string) ($_POST['prodi_terkait'] ?? ''));
-    $wewenangRaw   = trim((string) ($_POST['wewenang'] ?? ''));
-    $statusDokumen = trim((string) ($_POST['status_dokumen'] ?? 'Diperiksa'));
+    $namaDokumen     = trim((string) ($_POST['nama_dokumen'] ?? ''));
+    $tanggalInput    = trim((string) ($_POST['tanggal'] ?? date('Y-m-d')));
+    $waktuInput      = trim((string) ($_POST['waktu'] ?? date('H:i:s')));
+    $idKategori      = trim((string) ($_POST['id_kategori'] ?? ''));
+    $penerima        = trim((string) ($_POST['penerima'] ?? ''));
+    $prodiDipilih    = trim((string) ($_POST['prodi_terkait'] ?? ''));
+    $semesterDipilih = trim((string) ($_POST['semester_terkait'] ?? ''));
+    $wewenangRaw     = trim((string) ($_POST['wewenang'] ?? ''));
+    $statusDokumen   = trim((string) ($_POST['status_dokumen'] ?? 'Diperiksa'));
 
     if (!in_array($statusDokumen, $allowedStatusDokumen, true)) {
         $statusDokumen = 'Diperiksa';
@@ -173,6 +250,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
 
     if ($prodiDipilih !== '' && !in_array($prodiDipilih, $daftarProdi, true)) {
         $prodiDipilih = '';
+    }
+
+    if ($semesterDipilih !== '' && !in_array($semesterDipilih, $daftarSemester, true)) {
+        $semesterDipilih = '';
     }
 
     $tglObj = DateTime::createFromFormat('Y-m-d', $tanggalInput);
@@ -183,7 +264,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
     }
     $waktuValid = (bool) preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/', $waktuInput);
 
-    $wewenangFinal = buildWewenangGabungan($wewenangRaw, $prodiDipilih);
+    $wewenangFinal = buildWewenangGabungan($wewenangRaw, $prodiDipilih, $semesterDipilih);
     $hariOtomatis  = getHariIndoFromDate($tglValid ? $tanggalInput : date('Y-m-d'));
 
     $uploadErr = '';
@@ -200,7 +281,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
     } elseif ($penerima === '') {
         $error_msg = 'Penerima dokumen wajib diisi.';
     } elseif ($wewenangFinal === '') {
-        $error_msg = 'Wewenang atau pilihan Program Studi wajib diisi.';
+        $error_msg = 'Wewenang, pilihan Program Studi, atau Semester wajib diisi.';
     } elseif ($uploadErr !== '') {
         $error_msg = $uploadErr;
     } else {
@@ -250,9 +331,12 @@ $nextKodePreview = generateKodeOtomatis($conn, 'dokumen_masuk', 'id_dokumen', 'D
 $tanggalDefault  = date('Y-m-d');
 $hariDefault     = getHariIndoFromDate($tanggalDefault);
 
-// Filter pencarian, kategori & status
+// Filter pencarian, kategori, prodi, semester, tahun & status
 $filterSearch   = trim((string) ($_GET['q'] ?? ''));
 $filterKategori = trim((string) ($_GET['kategori'] ?? ''));
+$filterProdi    = trim((string) ($_GET['prodi'] ?? ''));
+$filterSemester = trim((string) ($_GET['semester'] ?? ''));
+$filterTahun    = trim((string) ($_GET['tahun'] ?? ''));
 $filterStatus   = trim((string) ($_GET['status'] ?? ''));
 
 $whereClauses = [];
@@ -289,6 +373,24 @@ if ($filterKategori !== '') {
         $params[] = '%' . $filterKategori . '%';
         $types .= 'ss';
     }
+}
+
+if ($filterProdi !== '' && in_array($filterProdi, $daftarProdi, true)) {
+    $whereClauses[] = "wewenang LIKE ?";
+    $params[] = '%' . $filterProdi . '%';
+    $types .= 's';
+}
+
+if ($filterSemester !== '' && in_array($filterSemester, $daftarSemester, true)) {
+    $whereClauses[] = "wewenang LIKE ?";
+    $params[] = '%' . $filterSemester . '%';
+    $types .= 's';
+}
+
+if ($filterTahun !== '' && preg_match('/^\d{4}$/', $filterTahun)) {
+    $whereClauses[] = "YEAR(tanggal) = ?";
+    $params[] = (int) $filterTahun;
+    $types .= 'i';
 }
 
 if ($filterStatus !== '' && in_array($filterStatus, $allowedStatusDokumen, true)) {
@@ -328,6 +430,7 @@ if (!empty($params)) {
     }
 }
 
+$hasActiveFilter = ($filterSearch !== '' || $filterKategori !== '' || $filterProdi !== '' || $filterSemester !== '' || $filterTahun !== '' || $filterStatus !== '');
 $canAddDokumen = hasPermission('dokumen_masuk', 'add');
 ?>
 <!DOCTYPE html>
@@ -445,7 +548,18 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                             <option value="<?= e($prodi) ?>"><?= e($prodi) ?></option>
                                         <?php endforeach; ?>
                                     </select>
-                                    <small class="form-help">Akan digabungkan otomatis ke keterangan wewenang jika dipilih.</small>
+                                    <small class="form-help">Akan ditampilkan di kolom Prodi pada tabel.</small>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="semester_terkait" class="form-label">Semester</label>
+                                    <select id="semester_terkait" name="semester_terkait" class="form-control">
+                                        <option value="">-- Pilih Semester --</option>
+                                        <?php foreach ($daftarSemester as $smt): ?>
+                                            <option value="<?= e($smt) ?>"><?= e($smt) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <small class="form-help">Akan ditampilkan di kolom Semester pada tabel.</small>
                                 </div>
 
                                 <div class="form-group">
@@ -505,9 +619,10 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 name="q"
                                 class="form-control"
                                 style="flex:1;min-width:180px;"
-                                placeholder="Cari ID dokumen, nama dokumen, penerima, wewenang..."
+                                placeholder="Cari ID dokumen, nama dokumen, prodi, semester, penerima..."
                                 value="<?= e($filterSearch) ?>">
-                            <select name="kategori" class="form-control" style="width:auto;min-width:170px;">
+
+                            <select name="kategori" class="form-control" style="width:auto;min-width:160px;">
                                 <option value="">Semua Kategori</option>
                                 <?php foreach ($daftarKategori as $katFilter): ?>
                                     <option value="<?= e($katFilter['id_kategori']) ?>" <?= $filterKategori === $katFilter['id_kategori'] ? 'selected' : '' ?>>
@@ -515,6 +630,34 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                     </option>
                                 <?php endforeach; ?>
                             </select>
+
+                            <select name="prodi" class="form-control" style="width:auto;min-width:185px;">
+                                <option value="">Semua Prodi</option>
+                                <?php foreach ($daftarProdi as $prodiFilter): ?>
+                                    <option value="<?= e($prodiFilter) ?>" <?= $filterProdi === $prodiFilter ? 'selected' : '' ?>>
+                                        <?= e($prodiFilter) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+
+                            <select name="semester" class="form-control" style="width:auto;min-width:140px;">
+                                <option value="">Semua Semester</option>
+                                <?php foreach ($daftarSemester as $smtFilter): ?>
+                                    <option value="<?= e($smtFilter) ?>" <?= $filterSemester === $smtFilter ? 'selected' : '' ?>>
+                                        <?= e($smtFilter) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+
+                            <select name="tahun" class="form-control" style="width:auto;min-width:125px;">
+                                <option value="">Semua Tahun</option>
+                                <?php foreach ($daftarTahun as $thnOpt): ?>
+                                    <option value="<?= e($thnOpt) ?>" <?= $filterTahun === $thnOpt ? 'selected' : '' ?>>
+                                        <?= e($thnOpt) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+
                             <select name="status" class="form-control" style="width:auto;min-width:140px;">
                                 <option value="">Semua Status</option>
                                 <?php foreach ($allowedStatusDokumen as $opsiStatus): ?>
@@ -523,8 +666,9 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                     </option>
                                 <?php endforeach; ?>
                             </select>
+
                             <button type="submit" class="btn-primary-solid">Filter</button>
-                            <?php if ($filterSearch !== '' || $filterKategori !== '' || $filterStatus !== ''): ?>
+                            <?php if ($hasActiveFilter): ?>
                                 <a href="index.php" class="btn-secondary-soft">Reset</a>
                             <?php endif; ?>
                         </form>
@@ -537,6 +681,8 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                         <th>Nama Dokumen</th>
                                         <th>Hari, Tanggal &amp; Waktu</th>
                                         <th>Kategori</th>
+                                        <th>Prodi</th>
+                                        <th>Semester</th>
                                         <th>File</th>
                                         <th>Penerima &amp; Wewenang</th>
                                         <th>Status</th>
@@ -546,7 +692,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 <tbody>
                                     <?php if (empty($daftarDokumenMasuk)): ?>
                                         <tr>
-                                            <td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">
+                                            <td colspan="10" style="text-align:center;color:var(--text-muted);padding:20px;">
                                                 Belum ada data dokumen masuk yang sesuai.
                                             </td>
                                         </tr>
@@ -558,6 +704,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                             $katNamaRow = $kategoriLabelMap[$katIdRow] ?? $katIdRow;
                                             $stDokVal   = (string) $dok['status_dokumen'];
                                             $fileRow    = (string) ($dok['file_dokumen'] ?? '-');
+                                            $parsedMeta = parseWewenangProdiSemester((string) ($dok['wewenang'] ?? ''));
                                             ?>
                                             <tr>
                                                 <td><span class="badge-kode"><?= e($idDokVal) ?></span></td>
@@ -570,6 +717,8 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                                     <strong><?= e($katNamaRow) ?></strong>
                                                     <br><span style="font-size:11px;color:var(--text-muted);"><?= e($katIdRow) ?></span>
                                                 </td>
+                                                <td style="min-width:170px;"><?= e($parsedMeta['prodi']) ?></td>
+                                                <td style="white-space:nowrap;"><?= e($parsedMeta['semester']) ?></td>
                                                 <td>
                                                     <?php if ($fileRow !== '' && $fileRow !== '-'): ?>
                                                         <a href="../../uploads/dokumen/<?= rawurlencode(basename($fileRow)) ?>" target="_blank" rel="noopener noreferrer" class="btn-action-edit">
@@ -581,7 +730,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                                 </td>
                                                 <td style="max-width:230px;">
                                                     <strong><?= e((string) $dok['penerima']) ?></strong>
-                                                    <br><span style="font-size:12px;color:var(--text-muted);"><?= e((string) $dok['wewenang']) ?></span>
+                                                    <br><span style="font-size:12px;color:var(--text-muted);"><?= e($parsedMeta['wewenang']) ?></span>
                                                 </td>
                                                 <td>
                                                     <span class="<?= e(getStatusDokumenBadgeClass($stDokVal)) ?>">

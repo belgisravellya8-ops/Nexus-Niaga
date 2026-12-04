@@ -1,5 +1,5 @@
 <?php
-// Lokasi file: modules/dokumen/hapus.php
+// Lokasi file: modules/dokumen/delete.php
 // Halaman khusus konfirmasi & proses Hapus Dokumen Masuk berdasarkan parameter ?id=DOK-xxx
 
 require_once __DIR__ . '/../../includes/auth.php';
@@ -17,8 +17,31 @@ if ($idDokumen === '') {
     exit;
 }
 
+function parseMetaHapus(string $wewenang): array
+{
+    $prodi = '-';
+    $semester = '-';
+
+    foreach (explode(' | ', $wewenang) as $seg) {
+        $trimSeg = trim($seg);
+        if ($trimSeg === '') {
+            continue;
+        }
+        if (stripos($trimSeg, 'Prodi:') === 0) {
+            $val = trim(substr($trimSeg, 6));
+            if ($val !== '') {
+                $prodi = $val;
+            }
+        } elseif (preg_match('/^Semester\s+\d+$/i', $trimSeg) || in_array(strtolower($trimSeg), ['ganjil', 'genap'], true)) {
+            $semester = $trimSeg;
+        }
+    }
+
+    return ['prodi' => $prodi, 'semester' => $semester];
+}
+
 $stmtGet = $conn->prepare("SELECT id_dokumen, nama_dokumen, hari, tanggal, waktu, id_kategori,
-                               file_dokumen, penerima, status_dokumen
+                               file_dokumen, penerima, wewenang, status_dokumen
                         FROM dokumen_masuk
                         WHERE id_dokumen = ?
                         LIMIT 1");
@@ -37,6 +60,7 @@ if (!$dokData) {
     exit;
 }
 
+$metaHapus = parseMetaHapus((string) ($dokData['wewenang'] ?? ''));
 $uploadDokumenDir = __DIR__ . '/../../uploads/dokumen';
 $error_msg = '';
 
@@ -77,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hapus Dokumen Masuk — Nexus Niaga</title>
-    <link rel="stylesheet" href="../../assets/css/style.css">
+    <link rel="stylesheet" href="../../assets/css/style.css?v=3">
 </head>
 
 <body>
@@ -104,6 +128,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['aksi'] ?? '') ===
                         <div><strong>Nama Dokumen:</strong> <?= e((string) $dokData['nama_dokumen']) ?></div>
                         <div><strong>Waktu Masuk:</strong> <?= e((string) $dokData['hari']) ?>, <?= e((string) $dokData['tanggal']) ?> (<?= e((string) $dokData['waktu']) ?>)</div>
                         <div><strong>Kategori:</strong> <?= e((string) $dokData['id_kategori']) ?></div>
+                        <div><strong>Prodi:</strong> <?= e($metaHapus['prodi']) ?></div>
+                        <div><strong>Semester:</strong> <?= e($metaHapus['semester']) ?></div>
                         <div><strong>Penerima:</strong> <?= e((string) $dokData['penerima']) ?></div>
                         <div><strong>Status:</strong> <?= e((string) $dokData['status_dokumen']) ?></div>
                     </div>
