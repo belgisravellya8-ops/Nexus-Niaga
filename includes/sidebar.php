@@ -3,20 +3,30 @@
 // Navigasi sidebar kiri dengan submenu yang dapat dibuka dan ditutup
 
 $prefix = getBaseUrlPrefix();
-$logoUrl = getLogoUrl();
 $activeMenu = $active_menu ?? 'dashboard';
 $activeCategoryFilter = $active_category_filter ?? '';
 
+$nexusLogoRelPath = 'assets/img/nexus.jpeg';
+$nexusLogoDiskPath = __DIR__ . '/../' . $nexusLogoRelPath;
+
+if (is_file($nexusLogoDiskPath)) {
+  $logoUrl = $prefix . $nexusLogoRelPath;
+} elseif (function_exists('getLogoUrl')) {
+  $logoUrl = (string) getLogoUrl();
+} else {
+  $logoUrl = '';
+}
+
 $bidangDashboard = [
-    'Kurikulum',
-    'OBA/OBE',
-    'Akademik',
-    'Kemahasiswaan',
-    'Kerja Sama',
-    'SDM dan Kepegawaian',
-    'Penelitian dan Publikasi',
-    'Administrasi Umum',
-    'Akreditasi',
+  'Kurikulum',
+  'OBA/OBE',
+  'Akademik',
+  'Kemahasiswaan',
+  'Kerja Sama',
+  'SDM dan Kepegawaian',
+  'Penelitian dan Publikasi',
+  'Administrasi Umum',
+  'Akreditasi',
 ];
 
 $isDokumenSubmenuOpen = ($activeMenu === 'dokumen_masuk' || $activeMenu === 'kategori_dokumen');
@@ -93,8 +103,7 @@ $isUserSubmenuOpen = ($activeMenu === 'user' || $activeMenu === 'hak_akses' || $
           <?php foreach ($bidangDashboard as $bidang): ?>
             <a
               href="<?= e($prefix) ?>modules/dokumen/index.php?kategori=<?= urlencode($bidang) ?>"
-              class="nav-subitem <?= ($activeMenu === 'dokumen_masuk' && $activeCategoryFilter === $bidang) ? 'active' : '' ?>"
-            >
+              class="nav-subitem <?= ($activeMenu === 'dokumen_masuk' && $activeCategoryFilter === $bidang) ? 'active' : '' ?>">
               <span><?= e($bidang) ?></span>
             </a>
           <?php endforeach; ?>

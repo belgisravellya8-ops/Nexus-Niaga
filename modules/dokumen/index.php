@@ -430,7 +430,6 @@ if (!empty($params)) {
     }
 }
 
-// Query string aktif untuk diteruskan ke tautan ekspor (PDF, Word, Excel, CSV, Print)
 $exportBaseParams = array_filter([
     'q'        => $filterSearch,
     'kategori' => $filterKategori,
@@ -454,7 +453,122 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dokumen Masuk — Nexus Niaga</title>
-    <link rel="stylesheet" href="../../assets/css/style.css?v=3">
+    <link rel="stylesheet" href="../../assets/css/style.css?v=4">
+    <style>
+        .dok-toolbar-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+
+        .dok-export-bar {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .dok-export-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 7px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border-soft, #e5d8ec);
+            background: #ffffff;
+            color: var(--primary-dark, #461257);
+            font-size: 12.5px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .dok-export-btn:hover {
+            background: #f6eef9;
+            border-color: var(--primary, #5b1b6d);
+        }
+
+        .dok-filter-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+
+        .dok-filter-search {
+            grid-column: span 2;
+        }
+
+        .dok-filter-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .dok-row-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: nowrap;
+            white-space: nowrap;
+        }
+
+        .dok-row-actions .btn-action-edit,
+        .dok-row-actions .btn-action-delete {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            text-decoration: none;
+            white-space: nowrap;
+            cursor: pointer;
+            line-height: 1.25;
+        }
+
+        .dok-dropdown-menu {
+            position: fixed;
+            z-index: 9999;
+            min-width: 132px;
+            background: #ffffff;
+            border: 1px solid #dcc5e6;
+            border-radius: 10px;
+            box-shadow: 0 10px 26px rgba(54, 13, 68, 0.16);
+            padding: 6px;
+            display: none;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .dok-dropdown-menu.is-open {
+            display: flex;
+        }
+
+        .dok-dropdown-item {
+            display: block;
+            padding: 7px 11px;
+            border-radius: 7px;
+            color: var(--text-main, #2c1634);
+            text-decoration: none;
+            white-space: nowrap;
+        }
+
+        .dok-dropdown-item:hover {
+            background: #f5ebf8;
+            color: var(--primary-dark, #461257);
+        }
+
+        @media (max-width: 768px) {
+            .dok-filter-search {
+                grid-column: span 1;
+            }
+        }
+    </style>
 </head>
 
 <body>
@@ -625,38 +739,37 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
 
                     <!-- Tabel Daftar Dokumen Masuk -->
                     <section class="panel-card" aria-label="Daftar Dokumen Masuk" <?= !$canAddDokumen ? 'style="grid-column: 1 / -1; width: 100%;"' : '' ?>>
-                        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+                        <div class="dok-toolbar-top">
                             <h2 class="panel-title" style="margin-bottom:0;">Daftar Dokumen Masuk (<?= count($daftarDokumenMasuk) ?>)</h2>
 
-                            <div class="action-group" aria-label="Opsi Unduh dan Cetak">
-                                <a href="<?= e($buildExportUrl('print')) ?>" target="_blank" rel="noopener noreferrer" class="btn-secondary-soft" title="Cetak langsung">
+                            <div class="dok-export-bar" aria-label="Opsi Unduh dan Cetak">
+                                <a href="<?= e($buildExportUrl('print')) ?>" target="_blank" rel="noopener noreferrer" class="dok-export-btn">
                                     &#128424; Print
                                 </a>
-                                <a href="<?= e($buildExportUrl('pdf')) ?>" target="_blank" rel="noopener noreferrer" class="btn-secondary-soft" title="Simpan sebagai PDF">
+                                <a href="<?= e($buildExportUrl('pdf')) ?>" target="_blank" rel="noopener noreferrer" class="dok-export-btn">
                                     PDF
                                 </a>
-                                <a href="<?= e($buildExportUrl('word')) ?>" class="btn-secondary-soft" title="Unduh Microsoft Word (.doc)">
+                                <a href="<?= e($buildExportUrl('word')) ?>" class="dok-export-btn">
                                     Word
                                 </a>
-                                <a href="<?= e($buildExportUrl('excel')) ?>" class="btn-secondary-soft" title="Unduh Microsoft Excel (.xls)">
+                                <a href="<?= e($buildExportUrl('excel')) ?>" class="dok-export-btn">
                                     Excel
                                 </a>
-                                <a href="<?= e($buildExportUrl('csv')) ?>" class="btn-secondary-soft" title="Unduh CSV (.csv)">
+                                <a href="<?= e($buildExportUrl('csv')) ?>" class="dok-export-btn">
                                     CSV
                                 </a>
                             </div>
                         </div>
 
-                        <form method="GET" action="index.php" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+                        <form method="GET" action="index.php" class="dok-filter-grid">
                             <input
                                 type="text"
                                 name="q"
-                                class="form-control"
-                                style="flex:1;min-width:180px;"
+                                class="form-control dok-filter-search"
                                 placeholder="Cari ID dokumen, nama dokumen, prodi, semester, penerima..."
                                 value="<?= e($filterSearch) ?>">
 
-                            <select name="kategori" class="form-control" style="width:auto;min-width:160px;">
+                            <select name="kategori" class="form-control">
                                 <option value="">Semua Kategori</option>
                                 <?php foreach ($daftarKategori as $katFilter): ?>
                                     <option value="<?= e($katFilter['id_kategori']) ?>" <?= $filterKategori === $katFilter['id_kategori'] ? 'selected' : '' ?>>
@@ -665,7 +778,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 <?php endforeach; ?>
                             </select>
 
-                            <select name="prodi" class="form-control" style="width:auto;min-width:185px;">
+                            <select name="prodi" class="form-control">
                                 <option value="">Semua Prodi</option>
                                 <?php foreach ($daftarProdi as $prodiFilter): ?>
                                     <option value="<?= e($prodiFilter) ?>" <?= $filterProdi === $prodiFilter ? 'selected' : '' ?>>
@@ -674,7 +787,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 <?php endforeach; ?>
                             </select>
 
-                            <select name="semester" class="form-control" style="width:auto;min-width:140px;">
+                            <select name="semester" class="form-control">
                                 <option value="">Semua Semester</option>
                                 <?php foreach ($daftarSemester as $smtFilter): ?>
                                     <option value="<?= e($smtFilter) ?>" <?= $filterSemester === $smtFilter ? 'selected' : '' ?>>
@@ -683,7 +796,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 <?php endforeach; ?>
                             </select>
 
-                            <select name="tahun" class="form-control" style="width:auto;min-width:125px;">
+                            <select name="tahun" class="form-control">
                                 <option value="">Semua Tahun</option>
                                 <?php foreach ($daftarTahun as $thnOpt): ?>
                                     <option value="<?= e($thnOpt) ?>" <?= $filterTahun === $thnOpt ? 'selected' : '' ?>>
@@ -692,7 +805,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 <?php endforeach; ?>
                             </select>
 
-                            <select name="status" class="form-control" style="width:auto;min-width:140px;">
+                            <select name="status" class="form-control">
                                 <option value="">Semua Status</option>
                                 <?php foreach ($allowedStatusDokumen as $opsiStatus): ?>
                                     <option value="<?= e($opsiStatus) ?>" <?= $filterStatus === $opsiStatus ? 'selected' : '' ?>>
@@ -701,10 +814,12 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                 <?php endforeach; ?>
                             </select>
 
-                            <button type="submit" class="btn-primary-solid">Filter</button>
-                            <?php if ($hasActiveFilter): ?>
-                                <a href="index.php" class="btn-secondary-soft">Reset</a>
-                            <?php endif; ?>
+                            <div class="dok-filter-actions">
+                                <button type="submit" class="btn-primary-solid">Filter</button>
+                                <?php if ($hasActiveFilter): ?>
+                                    <a href="index.php" class="btn-secondary-soft">Reset</a>
+                                <?php endif; ?>
+                            </div>
                         </form>
 
                         <div class="table-responsive">
@@ -734,6 +849,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                         <?php foreach ($daftarDokumenMasuk as $dok): ?>
                                             <?php
                                             $idDokVal   = (string) $dok['id_dokumen'];
+                                            $idDokEnc   = urlencode($idDokVal);
                                             $katIdRow   = (string) $dok['id_kategori'];
                                             $katNamaRow = $kategoriLabelMap[$katIdRow] ?? $katIdRow;
                                             $stDokVal   = (string) $dok['status_dokumen'];
@@ -762,7 +878,7 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                                         <span style="color:var(--text-muted);font-size:12px;">-</span>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td style="max-width:230px;">
+                                                <td style="max-width:220px;">
                                                     <strong><?= e((string) $dok['penerima']) ?></strong>
                                                     <br><span style="font-size:12px;color:var(--text-muted);"><?= e($parsedMeta['wewenang']) ?></span>
                                                 </td>
@@ -772,13 +888,22 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                                                     </span>
                                                 </td>
                                                 <td>
-                                                    <div class="action-group">
+                                                    <div class="dok-row-actions">
                                                         <?php if (hasPermission('dokumen_masuk', 'edit')): ?>
-                                                            <a href="edit.php?id=<?= urlencode($idDokVal) ?>" class="btn-action-edit">Edit</a>
+                                                            <a href="edit.php?id=<?= $idDokEnc ?>" class="btn-action-edit">Edit</a>
                                                         <?php endif; ?>
+
                                                         <?php if (hasPermission('dokumen_masuk', 'delete')): ?>
-                                                            <a href="delete.php?id=<?= urlencode($idDokVal) ?>" class="btn-action-delete" style="text-decoration:none;">Hapus</a>
+                                                            <a href="delete.php?id=<?= $idDokEnc ?>" class="btn-action-delete">Hapus</a>
                                                         <?php endif; ?>
+
+                                                        <button
+                                                            type="button"
+                                                            class="btn-action-edit js-export-trigger"
+                                                            data-id="<?= e($idDokVal) ?>"
+                                                            aria-expanded="false">
+                                                            Export &#9662;
+                                                        </button>
                                                     </div>
                                                 </td>
                                             </tr>
@@ -791,6 +916,15 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                 </div>
             </main>
         </div>
+    </div>
+
+    <!-- Floating Dropdown Export per Row (anti terpotong tabel) -->
+    <div id="rowExportMenu" class="dok-dropdown-menu" role="menu" aria-label="Export Baris Dokumen">
+        <a id="expRowPrint" href="#" target="_blank" rel="noopener noreferrer" class="dok-dropdown-item">&#128424; Print</a>
+        <a id="expRowPdf" href="#" target="_blank" rel="noopener noreferrer" class="dok-dropdown-item">PDF</a>
+        <a id="expRowWord" href="#" class="dok-dropdown-item">Word</a>
+        <a id="expRowExcel" href="#" class="dok-dropdown-item">Excel</a>
+        <a id="expRowCsv" href="#" class="dok-dropdown-item">CSV</a>
     </div>
 
     <script>
@@ -811,6 +945,71 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
                     }
                 });
             }
+
+            const menu = document.getElementById('rowExportMenu');
+            const linkPrint = document.getElementById('expRowPrint');
+            const linkPdf = document.getElementById('expRowPdf');
+            const linkWord = document.getElementById('expRowWord');
+            const linkExcel = document.getElementById('expRowExcel');
+            const linkCsv = document.getElementById('expRowCsv');
+            let activeTrigger = null;
+
+            function closeExportMenu() {
+                if (menu) {
+                    menu.classList.remove('is-open');
+                }
+                if (activeTrigger) {
+                    activeTrigger.setAttribute('aria-expanded', 'false');
+                    activeTrigger = null;
+                }
+            }
+
+            document.querySelectorAll('.js-export-trigger').forEach(function(btn) {
+                btn.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    if (activeTrigger === btn && menu.classList.contains('is-open')) {
+                        closeExportMenu();
+                        return;
+                    }
+
+                    const docId = encodeURIComponent(btn.getAttribute('data-id') || '');
+                    linkPrint.href = 'export.php?format=print&id=' + docId;
+                    linkPdf.href = 'export.php?format=pdf&id=' + docId;
+                    linkWord.href = 'export.php?format=word&id=' + docId;
+                    linkExcel.href = 'export.php?format=excel&id=' + docId;
+                    linkCsv.href = 'export.php?format=csv&id=' + docId;
+
+                    const rect = btn.getBoundingClientRect();
+                    menu.classList.add('is-open');
+                    const menuWidth = menu.offsetWidth || 136;
+                    const menuHeight = menu.offsetHeight || 185;
+
+                    let left = rect.right - menuWidth;
+                    if (left < 10) left = 10;
+                    if (left + menuWidth > window.innerWidth - 10) {
+                        left = window.innerWidth - menuWidth - 10;
+                    }
+
+                    let top = rect.bottom + 6;
+                    if (top + menuHeight > window.innerHeight - 10) {
+                        top = rect.top - menuHeight - 6;
+                    }
+
+                    menu.style.left = left + 'px';
+                    menu.style.top = Math.max(10, top) + 'px';
+                    btn.setAttribute('aria-expanded', 'true');
+                    activeTrigger = btn;
+                });
+            });
+
+            document.addEventListener('click', function(e) {
+                if (menu && !menu.contains(e.target)) {
+                    closeExportMenu();
+                }
+            });
+
+            window.addEventListener('scroll', closeExportMenu, true);
+            window.addEventListener('resize', closeExportMenu);
         })();
     </script>
     <script src="../../assets/js/app.js"></script>
