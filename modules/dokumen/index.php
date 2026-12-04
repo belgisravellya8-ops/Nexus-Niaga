@@ -1,6 +1,6 @@
 <?php
 // Lokasi file: modules/dokumen/index.php
-// Halaman utama Dokumen Masuk: Daftar data, filter/pencarian, dan form tambah (Create)
+// Halaman utama Dokumen Masuk: Daftar data, filter/pencarian, ekspor, dan form tambah (Create)
 
 require_once __DIR__ . '/../../includes/auth.php';
 requireLogin();
@@ -430,7 +430,21 @@ if (!empty($params)) {
     }
 }
 
-$hasActiveFilter = ($filterSearch !== '' || $filterKategori !== '' || $filterProdi !== '' || $filterSemester !== '' || $filterTahun !== '' || $filterStatus !== '');
+// Query string aktif untuk diteruskan ke tautan ekspor (PDF, Word, Excel, CSV, Print)
+$exportBaseParams = array_filter([
+    'q'        => $filterSearch,
+    'kategori' => $filterKategori,
+    'prodi'    => $filterProdi,
+    'semester' => $filterSemester,
+    'tahun'    => $filterTahun,
+    'status'   => $filterStatus,
+], static fn($v) => $v !== '');
+
+$buildExportUrl = static function (string $fmt) use ($exportBaseParams): string {
+    return 'export.php?' . http_build_query(array_merge(['format' => $fmt], $exportBaseParams));
+};
+
+$hasActiveFilter = !empty($exportBaseParams);
 $canAddDokumen = hasPermission('dokumen_masuk', 'add');
 ?>
 <!DOCTYPE html>
@@ -611,7 +625,27 @@ $canAddDokumen = hasPermission('dokumen_masuk', 'add');
 
                     <!-- Tabel Daftar Dokumen Masuk -->
                     <section class="panel-card" aria-label="Daftar Dokumen Masuk" <?= !$canAddDokumen ? 'style="grid-column: 1 / -1; width: 100%;"' : '' ?>>
-                        <h2 class="panel-title">Daftar Dokumen Masuk (<?= count($daftarDokumenMasuk) ?>)</h2>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
+                            <h2 class="panel-title" style="margin-bottom:0;">Daftar Dokumen Masuk (<?= count($daftarDokumenMasuk) ?>)</h2>
+
+                            <div class="action-group" aria-label="Opsi Unduh dan Cetak">
+                                <a href="<?= e($buildExportUrl('print')) ?>" target="_blank" rel="noopener noreferrer" class="btn-secondary-soft" title="Cetak langsung">
+                                    &#128424; Print
+                                </a>
+                                <a href="<?= e($buildExportUrl('pdf')) ?>" target="_blank" rel="noopener noreferrer" class="btn-secondary-soft" title="Simpan sebagai PDF">
+                                    PDF
+                                </a>
+                                <a href="<?= e($buildExportUrl('word')) ?>" class="btn-secondary-soft" title="Unduh Microsoft Word (.doc)">
+                                    Word
+                                </a>
+                                <a href="<?= e($buildExportUrl('excel')) ?>" class="btn-secondary-soft" title="Unduh Microsoft Excel (.xls)">
+                                    Excel
+                                </a>
+                                <a href="<?= e($buildExportUrl('csv')) ?>" class="btn-secondary-soft" title="Unduh CSV (.csv)">
+                                    CSV
+                                </a>
+                            </div>
+                        </div>
 
                         <form method="GET" action="index.php" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
                             <input
